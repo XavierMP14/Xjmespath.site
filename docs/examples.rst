@@ -20,14 +20,14 @@ Filters and Multiselect Lists
 =============================
 
 One of the most common usage scenarios for JMESPath is being able to take
-a complex JSON document and simplify it down.  The main main features at work
+a complex JSON document and simplify it down.  The main features at work
 here are filters and multiselects.  In this example below, we're taking the
 array of people and, for any element with an age key whose value is greater
 than 20, we're creating a sub list of the name and age values.
 
 
 .. jpexample:: people[?age > `20`].[name, age]
-    :layout: 2cols-long
+    :layout: 2cols-expand
 
     {
       "people": [
@@ -61,7 +61,7 @@ and ``name`` key, we can instead say:
 
 
 .. jpexample:: people[?age > `20`].{name: name, age: age}
-    :layout: 2cols-long
+    :layout: 2cols-expand
 
     {
       "people": [
@@ -90,7 +90,7 @@ using a field as an expression, but they can be more advanced expressions.  For
 example:
 
 .. jpexample:: people[*].{name: name, tags: tags[0]}
-    :layout: 2cols-long
+    :layout: 2cols-expand
 
     {
       "people": [
@@ -122,7 +122,7 @@ Working with Nested Data
 
 
 .. jpexample:: reservations[].instances[].[tags[?Key=='Name'].Values[] | [0], type, state.name]
-    :layout: 2cols-long
+    :layout: 2cols-expand
 
     {
       "reservations": [
@@ -167,14 +167,14 @@ The input data contains a top level key, "reservations", which is a list.
 Within each list, there is an "instances" key, which is also a list.
 
 The first thing we're doing here is creating a single list from multiple lists
-of instances.  By using the :ref:`flatten` we can take the
-two instances from the first list and the two instances from the second list,
-and combine them into a single list.  Try changing the above expression to just
+of instances.  By using the :ref:`flatten` we can take the two instances from
+the first list and the two instances from the second list, and combine them
+into a single list.  Try changing the above expression to just
 ``reservations[].instances[]`` to see what this flattened list looks like.
 Everything to the right of the ``reservations[].instances[]`` is about taking
-the flattened list and paring it down to contain only the data that we want.  This
-expression is taking each element in the original list and transforming it into
-a three element sublist.  The three elements are:
+the flattened list and paring it down to contain only the data that we want.
+This expression is taking each element in the original list and transforming it
+into a three element sublist.  The three elements are:
 
 * In the ``tags`` list, select the first element in the flattened ``Values``
   list whose ``Key`` has a value of ``Name``.
@@ -185,7 +185,7 @@ The most interesting of those three expressions is the
 ``tags[?Key=='Name'].Values[] | [0]`` part.  Let's examine that further.
 
 The first thing to notice is the we're filtering down the list associated
-with the ``tags`` key.  The ``tags[?Key==`Name`]`` tells us to only include
+with the ``tags`` key.  The ``tags[?Key=='Name']`` tells us to only include
 list elements that contain a ``Key`` whose value is ``Name``.  From those
 filtered list elements we're going to take the ``Values`` key and flatten
 the list.  Finally, the ``| [0]`` will take the entire list and extract the
@@ -199,7 +199,7 @@ In this example, we're going to look at how you can filter nested hashes.
 
 
 .. jpexample:: people[?general.id==`100`].general | [0]
-    :layout: 2cols-long
+    :layout: 2cols-expand
 
     {
       "people": [
@@ -380,7 +380,7 @@ sort_by
 -------
 
 .. jpexample:: sort_by(Contents, &Date)[*].{Key: Key, Size: Size}
-    :layout: 2cols-long
+    :layout: 2cols-expand
 
     {
       "Contents": [
@@ -419,21 +419,22 @@ sort_by
 
 The first interesting thing here if the use of the function ``sort_by``.  In
 this example we are sorting the ``Contents`` array by the value of each
-``LastModified`` key in each element in the ``Contents`` array.  The
+``Date`` key in each element in the ``Contents`` array.  The
 ``sort_by`` function takes two arguments.  The first argument is an array, and
 the second argument describes the key that should be used to sort the array.
 
 The second interesting thing in this expression is that the second argument
-starts with ``&``, which creates an expression type.  Think of this conceptually as
-a reference to an expression that can be evaluated later.  If you are familiar
-with lambda and anonymous functions, expression types are similiar.  The reason
-we use ``&LastModified`` instead of ``LastModified`` is because if the
-expression is ``LastModified``, it would be evaluated before calling the
-function, and given there's no ``LastModified`` key in the outer hash, the
-second second would evaluate to ``null``.  Check out :ref:`function-evaluation`
-in the specification for more information on how functions are evaluated in
-JMESPath.  Also, note that we're taking advantage of the fact that the dates
-are in ISO 8601 format, which can be sorted lexicographically.
+starts with ``&``, which creates an expression type.  Think of this
+conceptually as a reference to an expression that can be evaluated later.  If
+you are familiar with lambda and anonymous functions, expression types are
+similiar.  The reason we use ``&Date`` instead of ``Date`` is
+because if the expression is ``Date``, it would be evaluated before
+calling the function, and given there's no ``Date`` key in the outer
+hash, the second argument would evaluate to ``null``.  Check out
+:ref:`function-evaluation` in the specification for more information on how
+functions are evaluated in JMESPath.  Also, note that we're taking advantage of
+the fact that the dates are in ISO 8601 format, which can be sorted
+lexicographically.
 
 And finally, the last interesting thing in this expression is the ``[*]``
 immediately after the ``sort_by`` function call.  The reason for this is that
@@ -456,11 +457,11 @@ Main Page
 ---------
 
 Let's look at a modified version of the expression on the `JMESPath front page
-<http://jmespath.org>`__.
+<https://jmespath.org>`__.
 
 
 .. jpexample:: locations[?state == 'WA'].name | sort(@)[-2:] | {WashingtonCities: join(', ', @)}
-    :layout: 2cols-long
+    :layout: 2cols-expand
 
     {
       "locations": [
@@ -487,6 +488,6 @@ the final third of this expression.
 
 And finally, the third part of the expression,
 ``{WashingtonCities: join(', ', @)}``, creates a multiselect hash.  It takes as
-input, the list of sorted city names, and produces a hash witih a single key,
+input, the list of sorted city names, and produces a hash with a single key,
 ``WashingtonCities``, whose values are the input list (denoted by ``@``) as a
 string separated by a comma.

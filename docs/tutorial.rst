@@ -100,7 +100,7 @@ we can use this expression:
 
     [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
-The two example above can be shortened.  If the ``start`` or ``step`` value is
+The two example above can be shortened.  If the ``start`` or ``stop`` value is
 omitted it is assumed to be the start or the end of the array.  For example:
 
 .. jpexample:: [:5]
@@ -109,7 +109,7 @@ omitted it is assumed to be the start or the end of the array.  For example:
 
     [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
-Try modifying changing the example above to only include the last half of the
+Try modifying the example above to only include the last half of the
 array elements without specifying the end value of ``10``.
 
 The general form of a slice is ``[start:stop:step]``.  So far we've looked
@@ -206,7 +206,7 @@ of the spec, but the main points are:
 
 You can try this out in the demo above.  Notice how  ``people[*].first`` only
 included three elements, even though the people array has four elements.
-This is because the last element, ``{"missing": "different"}`` evalues to
+This is because the last element, ``{"missing": "different"}`` evaluates to
 ``null`` when the expression ``first`` is applied, and ``null`` values are not
 added to the collected result array.  If you try the expression ``foo[*].bar``
 you'll see a result of ``null``, because the value associated with the ``foo``
@@ -306,7 +306,7 @@ Here's an example of that:
         {
           "instances": [
             {"state": "terminated"},
-            {"state": "runnning"}
+            {"state": "running"}
           ]
         }
       ]
@@ -331,8 +331,8 @@ the desired result, you can use ``[]`` instead of ``[*]`` to flatten a list:
 ``reservations[].instances[].state``.  Try changing ``[*]`` to ``[]`` in the
 expression above and see how the result changes.
 
-While the :ref:`spec <flatten>` goes into more detail, a simple rule of thumb to use
-for the flatten operator, ``[]``, is that:
+While the :ref:`spec <flatten>` goes into more detail, a simple rule of thumb
+to use for the flatten operator, ``[]``, is that:
 
 * It flattens sublists into the parent list (not recursively, just one level).
 * It creates a projection, so anything on the RHS of the flatten projection is
@@ -365,8 +365,8 @@ Up to this point we've looked at:
 * Flatten projections
 
 Evaluating the RHS of a projection is a basic type of filter.  If the result of
-the expression evaluated against an individual element results in ``null``, then
-the element is excluded from the final result.
+the expression evaluated against an individual element results in ``null``,
+then the element is excluded from the final result.
 
 A filter projection allows you to filter the LHS of the projection *before*
 evaluating the RHS of a projection.
@@ -390,7 +390,7 @@ A filter projection can be used to accomplish this:
       "machines": [
         {"name": "a", "state": "running"},
         {"name": "b", "state": "stopped"},
-        {"name": "b", "state": "running"}
+        {"name": "c", "state": "running"}
       ]
     }
 
@@ -483,13 +483,13 @@ element is the result of evaluating ``state.name``.  Each list element will
 therefore create a two element list, and the final result of the entire
 expression is a list of two element lists.
 
-Unlike a projection, the result of the expression in always included, even if
+Unlike a projection, the result of the expression is always included, even if
 the result is a null.  If you change the above expression to ``people[].[foo,
 bar]`` each two element list will be ``[null, null]``.
 
-A multiselect has the same basic idea of a multiselect list, except it instead
-creates a hash instead of an array.  Using the same example above, if we
-instead wanted to create a two element hash that had two keys, ``Name`` and
+A multiselect hash has the same basic idea as a multiselect list, except it
+instead creates a hash instead of an array.  Using the same example above, if
+we instead wanted to create a two element hash that had two keys, ``Name`` and
 ``State``, we could use this:
 
 .. jpexample:: people[].{Name: name, State: state.name}
@@ -593,7 +593,7 @@ string ``foo``.
     }
 
 The ``@`` character in the example above refers to the current element being
-evaluated in ``myarray``.  The expression ``contains(@, `foo`)`` will return
+evaluated in ``myarray``.  The expression ``contains(@, 'foo')`` will return
 ``true`` if the current element in the ``myarray`` array contains the string
 ``foo``.
 
@@ -611,7 +611,8 @@ there are a few things to keep in mind when working with functions:
 Next Steps
 ==========
 
-We've now seen an overview of the JMESPath language.  The next things to do are:
+We've now seen an overview of the JMESPath language.
+The next things to do are:
 
 * See the :doc:`examples`.  You'll see common JMESPath expressions that go
   beyond the tutorial. You'll also see you how to combine multiple features
@@ -619,5 +620,5 @@ We've now seen an overview of the JMESPath language.  The next things to do are:
 * To actually start using JMESPath, pick the language of your choice, and
   check out the :doc:`libraries` page for more information on using JMESPath
   in the language of your choice.
-* Read the :ref:`JMESPath Spec <spec>`, which has the official ABNF grammar and full
-  details of the semantics of the language.
+* Read the :ref:`JMESPath Spec <spec>`, which has the official ABNF grammar and
+  full details of the semantics of the language.

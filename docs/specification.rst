@@ -5,6 +5,10 @@ JMESPath Specification
 ======================
 
 This document describes the specification for jmespath.
+
+If you'd like an introduction to the JMESPath language,
+see the :doc:`tutorial` and the :doc:`examples` page.
+
 In the specification, examples are shown through the use
 of a ``search`` function.  The syntax for this function is::
 
@@ -20,7 +24,7 @@ The result of applying a JMESPath expression against a JSON document will
 evaluation process.  Structured data in, structured data out.
 
 This also means that, with the exception of JMESPath expression types,
-JMESPath only supports the same types support by JSON:
+JMESPath only supports the same types supported by JSON:
 
 * number (integers and double-precision floating-point format in JSON)
 * string
@@ -44,23 +48,29 @@ The grammar is specified using ABNF, as described in `RFC4234`_
 
 ::
 
-    expression        = sub-expression / index-expression / or-expression / identifier
+    expression        = sub-expression / index-expression  / comparator-expression
+    expression        =/ or-expression / identifier
+    expression        =/ and-expression / not-expression / paren-expression
     expression        =/ "*" / multi-select-list / multi-select-hash / literal
     expression        =/ function-expression / pipe-expression / raw-string
+    expression        =/ current-node
     sub-expression    = expression "." ( identifier /
                                          multi-select-list /
                                          multi-select-hash /
                                          function-expression /
                                          "*" )
-    or-expression     = expression "||" expression
     pipe-expression   = expression "|" expression
+    or-expression     = expression "||" expression
+    and-expression    = expression "&&" expression
+    not-expression    = "!" expression
+    paren-expression  = "(" expression ")"
     index-expression  = expression bracket-specifier / bracket-specifier
     multi-select-list = "[" ( expression *( "," expression ) ) "]"
     multi-select-hash = "{" ( keyval-expr *( "," keyval-expr ) ) "}"
     keyval-expr       = identifier ":" expression
     bracket-specifier = "[" (number / "*" / slice-expression) "]" / "[]"
-    bracket-specifier =/ "[?" list-filter-expr "]"
-    list-filter-expr  = expression comparator expression
+    bracket-specifier =/ "[?" expression "]"
+    comparator-expression = expression comparator expression
     slice-expression  = [number] ":" [number] [ ":" [number] ]
     comparator        = "<" / "<=" / "==" / ">=" / ">" / "!="
     function-expression = unquoted-string  (
@@ -68,13 +78,15 @@ The grammar is specified using ABNF, as described in `RFC4234`_
                             one-or-more-args )
     no-args             = "(" ")"
     one-or-more-args    = "(" ( function-arg *( "," function-arg ) ) ")"
-    function-arg        = expression / current-node / expression-type
+    function-arg        = expression / expression-type
     current-node        = "@"
     expression-type     = "&" expression
 
     raw-string        = "'" *raw-string-char "'"
-    raw-string-char   = (%x20-26 / %x28-5B / %x5D-10FFFF) / raw-string-escape
-    raw-string-escape = raw-string-escape = escape ["'"]
+    raw-string-char   = (%x20-26 / %x28-5B / %x5D-10FFFF) / preserved-escape /
+                          raw-string-escape
+    preserved-escape  = escape (%x20-26 / %28-5B / %x5D-10FFFF)
+    raw-string-escape = escape ("'" / escape)
     literal           = "`" json-value "`"
     unescaped-literal = %x20-21 /       ; space !
                             %x23-5B /   ; # - [
@@ -141,6 +153,17 @@ The grammar is specified using ABNF, as described in `RFC4234`_
     plus = %x2B                ; +
     zero = %x30                ; 0
 
+
+In addition to the grammar, there is the following token precedence that goes
+from weakest to tightest binding:
+
+* pipe: ``|``
+* or:  ``||``
+* and:  ``&&``
+* unary not:  ``!``
+* rbracket: ``]``
+
+
 .. _identifiers:
 
 Identifiers
@@ -170,12 +193,12 @@ Identifiers
                             %x74 /          ; t    tab             U+0009
                             %x75 4HEXDIG )  ; uXXXX                U+XXXX
 
-An ``identifier`` is the most basic expression and can be used to extract a single
-element from a JSON document.  The return value for an ``identifier`` is the
-value associated with the identifier.  If the ``identifier`` does not exist in
-the JSON document, than a ``null`` value is returned.
+An ``identifier`` is the most basic expression and can be used to extract a
+single element from a JSON document.  The return value for an ``identifier`` is
+the value associated with the identifier.  If the ``identifier`` does not exist
+in the JSON document, than a ``null`` value is returned.
 
-From the grammar rule listed above identifiers can be one of more characters,
+From the grammar rule listed above identifiers can be one or more characters,
 and must start with ``A-Za-z_``.
 
 An identifier can also be quoted.  This is necessary when an identifier has
@@ -202,6 +225,27 @@ Examples
    search("special chars: !@#", {"special chars: !@#": "value"}) -> "value"
    search("quote\"char", {"quote\"char": "value"}) -> "value"
    search("\u2713", {"\u2713": "value"}) -> "value"
+
+
+.. _errors:
+
+Errors
+======
+
+Errors may be raised during the JMEspath evaluation process. How and when
+errors are raised is implementation specific, but implementations should
+indicate to the caller when errors have occurred.
+
+The following errors are defined:
+
+* ``invalid-type`` is raised when an invalid type is encountered during the
+  evaluation process.
+* ``invalid-value`` is raised when an invalid value is encountered during the
+  evaluation process.
+* ``unknown-function`` is raised when an unknown function is encountered during
+  the evaluation process.
+* ``invalid-arity`` is raised when an invalid number of function arguments is
+  encountered during the evaluation process.
 
 
 .. _subexpressions:
@@ -325,7 +369,7 @@ Slice expressions adhere to the following rules:
 * If no stop position is given, it is assumed to be the length of the array if
   the given step is greater than 0 or 0 if the given step is less than 0.
 * If the given step is omitted, it it assumed to be 1.
-* If the given step is 0, an error MUST be raised.
+* If the given step is 0, an ``invalid-value`` error MUST be raised.
 * If the element being sliced is not an array, the result is ``null``.
 * If the element being sliced is an array and yields no results, the result
   MUST be an empty array.
@@ -390,11 +434,11 @@ Or Expressions
   or-expression     = expression "||" expression
 
 An or expression will evaluate to either the left expression or the right
-expression.  If the evaluation of the left expression is not false it is used as
-the return value.  If the evaluation of the right expression is not false it is
-used as the return value.  If neither the left or right expression are
+expression.  If the evaluation of the left expression is not false it is used
+as the return value.  If the evaluation of the right expression is not false it
+is used as the return value.  If neither the left or right expression are
 non-null, then a value of null is returned.  A false value corresponds to any
-of the following conditions::
+of the following conditions:
 
 * Empty list: ``[]``
 * Empty object: ``{}``
@@ -417,6 +461,105 @@ Examples
   search(foo || bar || baz, {"baz": "baz-value"}) -> "baz-value"
   search(override || mylist[-1], {"mylist": ["one", "two"]}) -> "two"
   search(override || mylist[-1], {"mylist": ["one", "two"], "override": "yes"}) -> "yes"
+
+
+.. _andexpressions:
+
+And Expressions
+===============
+
+::
+
+  and-expression  = expression "&&" expression
+
+An and expression will evaluate to either the left expression or the right
+expression.  If the expression on the left hand side is a truth-like value,
+then the value on the right hand side is returned.  Otherwise the result of the
+expression on the left hand side is returned.  This also reduces to the
+expected truth table:
+
+.. cssclass:: table
+
+.. list-table:: Truth table for and expressions
+  :header-rows: 1
+
+  * - LHS
+    - RHS
+    - Result
+  * - True
+    - True
+    - True
+  * - True
+    - False
+    - False
+  * - False
+    - True
+    - False
+  * - False
+    - False
+    - False
+
+This is the standard truth table for a
+`logical conjunction (AND) <https://en.wikipedia.org/wiki/Truth_table#Logical_conjunction_.28AND.29>`__.
+
+Examples
+--------
+
+::
+
+  search(True && False, {"True": true, "False": false}) -> false
+  search(Number && EmptyList, {"Number": 5, EmptyList: []}) -> []
+  search(foo[?a == `1` && b == `2`],
+         {"foo": [{"a": 1, "b": 2}, {"a": 1, "b": 3}]}) -> [{"a": 1, "b": 2}]
+
+
+
+.. _parenexpressions:
+
+Paren Expressions
+=================
+
+::
+
+  paren-expression  = "(" expression ")"
+
+A ``paren-expression`` allows a user to override the precedence order of
+an expression, e.g. ``(a || b) && c``.
+
+Examples
+--------
+
+::
+
+  search(foo[?(a == `1` || b ==`2`) && c == `5`],
+         {"foo": [{"a": 1, "b": 2, "c": 3}, {"a": 3, "b": 4}]}) -> []
+
+
+.. _notexpressions:
+
+Not Expressions
+===============
+
+::
+
+    not-expression    = "!" expression
+
+A ``not-expression`` negates the result of an expression.  If the expression
+results in a truth-like value, a ``not-expression`` will change this value to
+``false``.  If the expression results in a false-like value, a
+``not-expression`` will change this value to ``true``.
+
+Examples
+--------
+
+::
+
+  search(!True, {"True": true}) -> false
+  search(!False, {"False": false}) -> true
+  search(!Number, {"Number": 5}) -> false
+  search(!EmptyList, {"EmptyList": []}) -> true
+
+
 
 
 .. _multiselectlist:
@@ -500,7 +643,7 @@ Additional examples:
   search({foo: foo, "bar.baz": bar.baz}, {"foo": "a", "bar": {"baz": "b"}})
                 -> {"foo": "a", "bar.baz": "b"}
   search({foo: foo, baz: baz}, {"foo": "a", "bar": "b"})
-                -> {"foo": "a", "bar": null}
+                -> {"foo": "a", "baz": null}
 
 
 .. _wildcards:
@@ -571,9 +714,10 @@ A literal expression is an expression that allows arbitrary JSON objects to be
 specified.  This is useful in filter expressions as well as multi select hashes
 (to create arbitrary key value pairs), but is allowed anywhere an expression is
 allowed.  The specification includes the ABNF for JSON, implementations should
-use an existing JSON parser to parse literal values.  Note that the ``\```
-character must now be escaped in a ``json-value`` which means implementations
-need to handle this case before passing the resulting string to a JSON parser.
+use an existing JSON parser to parse literal values.  Note that the
+:literal:`\`` character must now be escaped in a ``json-value`` which means
+implementations need to handle this case before passing the resulting string to
+a JSON parser.
 
 
 Examples
@@ -595,8 +739,10 @@ Raw String Literals
 ::
 
   raw-string        = "'" *raw-string-char "'"
-  raw-string-char   = (%x20-26 / %x28-5B / %x5D-10FFFF) / raw-string-escape
-  raw-string-escape = escape ["'"]
+  raw-string-char   = (%x20-26 / %x28-5B / %x5D-10FFFF) / preserved-escape /
+                        raw-string-escape
+  preserved-escape  = escape (%x20-26 / %28-5B / %x5D-10FFFF)
+  raw-string-escape = escape ("'" / escape)
 
 A raw string is an expression that allows for a literal string value to be
 specified.  The result of evaluating the raw string literal expression is the
@@ -621,10 +767,11 @@ additional processing that JSON strings supports including:
 ::
 
   search('foo', "") -> "foo"
-  search(' bar ', "") -> " foo "
+  search(' bar ', "") -> " bar "
   search('[baz]', "") -> "[baz]"
   search('[baz]', "") -> "[baz]"
   search('\u03a6', "") -> "\u03a6"
+  search('\\', "") -> "\\"
 
 
 .. _filterexpressions:
@@ -634,16 +781,17 @@ Filter Expressions
 
 ::
 
-  list-filter-expr  = expression comparator expression
-  comparator        = "<" / "<=" / "==" / ">=" / ">" / "!="
+  list-filter-expr      = "[?" expression "]"
+  comparator-expression = expression comparator expression
+  comparator            = "<" / "<=" / "==" / ">=" / ">" / "!="
 
 A filter expression provides a way to select JSON elements based on a
 comparison to another expression.  A filter expression is evaluated as follows:
-for each element in an array evaluate the ``list-filter-expr`` against the
-element.  If the expression evalutes to ``true``, the item (in its entirety) is
-added to the result list.  Otherwise it is excluded from the result list.  A
-filter expression is only defined for a JSON array.  Attempting to evaluate a
-filter expression against any other type will return ``null``.
+for each element in an array evaluate the ``expression`` against the
+element.  If the expression evalutes to a truth-like value, the item (in its
+entirety) is added to the result list.  Otherwise it is excluded from the
+result list.  A filter expression is only defined for a JSON array.  Attempting
+to evaluate a filter expression against any other type will return ``null``.
 
 Comparison Operators
 --------------------
@@ -708,12 +856,12 @@ Examples
   search(foo[?a==b], {"foo": [{"a": 1, "b": 2}, {"a": 2, "b": 2}]}) -> [{"a": 2, "b": 2}]
 
 
-.. _RFC4234: http://tools.ietf.org/html/rfc4234
+.. _RFC4234: https://tools.ietf.org/html/rfc4234
 
 
 .. _functions:
 
-Functions Expressions
+Function Expressions
 =====================
 
 ::
@@ -734,7 +882,8 @@ expressions.
 Data Types
 ----------
 
-In order to support functions, a type system is needed.  The JSON types are used:
+In order to support functions, a type system is needed.  The JSON types are
+used:
 
 * number (integers and double-precision floating-point format in JSON)
 * string
@@ -759,7 +908,7 @@ expression creates an array containing the total number of elements in the
 
 ::
 
-    foo[].[count(@), bar]
+    foo[].[length(@), bar]
 
 JMESPath assumes that all function arguments operate on the current node unless
 the argument is a ``literal`` or ``number`` token.  Because of this, an
@@ -814,7 +963,7 @@ to be applied to every element in a projection.  For example, given the input
 data of ``["1", "2", "3", "notanumber", true]``, the following expression can
 be used to convert (and filter) all elements to numbers::
 
-    search([].to_number(@), ``["1", "2", "3", "notanumber", true]``) -> [1, 2, 3]
+    search([].to_number(@), `["1", "2", "3", "notanumber", true]`) -> [1, 2, 3]
 
 This provides a simple mechanism to explicitly convert types when needed.
 
@@ -859,8 +1008,8 @@ As a shorthand, the type ``any`` is used to indicate that the argument can be
 of any type (``array|object|number|string|boolean|null``).
 
 JMESPath functions are required to type check their input arguments.
-Specifying an invalid type for a function argument will result in a JMESPath
-error.
+Specifying an invalid type for a function argument will result in a
+``invalid-type`` error.
 
 The expression type, denoted by ``&expression``, is used to specify a
 expression that is not immediately evaluated.  Instead, a reference to that
@@ -905,7 +1054,7 @@ Evaluating ``abs(foo)`` works as follows:
 
 1. Evaluate the input argument against the current data::
 
-     search(foo, {"foo": -1, "bar": 2"}) -> -1
+     search(foo, {"foo": -1, "bar": "2"}) -> -1
 
 2. Validate the type of the resolved argument.  In this case
    ``-1`` is of type ``number`` so it passes the type check.
@@ -922,7 +1071,7 @@ Below is the same steps for evaluating ``abs(bar)``:
 
 1. Evaluate the input argument against the current data::
 
-     search(bar, {"foo": -1, "bar": 2"}) -> "2"
+     search(bar, {"foo": -1, "bar": "2"}) -> "2"
 
 2. Validate the type of the resolved argument.  In this case
    ``"2"`` is of type ``string`` so we immediately indicate that
@@ -964,10 +1113,10 @@ As a final example, here is the steps for evaluating ``abs(to_number(bar))``:
   * - Expression
     - Result
   * - ``abs(1)``
-    - 1
+    - ``1``
   * - ``abs(-1)``
-    - 1
-  * - ``abs(`abc`)``
+    - ``1``
+  * - ``abs('abc')``
     - ``<error: invalid-type>``
 
 
@@ -994,7 +1143,7 @@ An empty array will produce a return value of null.
     - Result
   * - ``[10, 15, 20]``
     - ``avg(@)``
-    - 15
+    - ``15``
   * - ``[10, false, 20]``
     - ``avg(@)``
     - ``<error: invalid-type>``
@@ -1033,34 +1182,34 @@ the string contains the provided ``$search`` argument.
     - Expression
     - Result
   * - n/a
-    - ``contains(`foobar`, `foo`)``
+    - ``contains('foobar', 'foo')``
     - ``true``
   * - n/a
-    - ``contains(`foobar`, `not`)``
+    - ``contains('foobar', 'not')``
     - ``false``
   * - n/a
-    - ``contains(`foobar`, `bar`)``
+    - ``contains('foobar', 'bar')``
     - ``true``
   * - n/a
-    - ``contains(`false`, `bar`)``
+    - ``contains(`false`, 'bar')``
     - ``<error: invalid-type>``
   * - n/a
-    - ``contains(`foobar`, 123)``
+    - ``contains('foobar', 123)``
     - ``false``
   * - ``["a", "b"]``
-    - ``contains(@, `a`)``
+    - ``contains(@, 'a')``
     - ``true``
   * - ``["a"]``
-    - ``contains(@, `a`)``
+    - ``contains(@, 'a')``
     - ``true``
   * - ``["a"]``
-    - ``contains(@, `b`)``
+    - ``contains(@, 'b')``
     - ``false``
   * - ``["foo", "bar"]``
-    - ``contains(@, `foo`)``
+    - ``contains(@, 'foo')``
     - ``true``
   * - ``["foo", "bar"]``
-    - ``contains(@, `b`)``
+    - ``contains(@, 'b')``
     - ``false``
 
 
@@ -1083,12 +1232,12 @@ Returns the next highest integer value by rounding up if necessary.
   * - Expression
     - Result
   * - ``ceil(`1.001`)``
-    - 2
+    - ``2``
   * - ``ceil(`1.9`)``
-    - 2
+    - ``2``
   * - ``ceil(`1`)``
-    - 1
-  * - ``ceil(`abc`)``
+    - ``1``
+  * - ``ceil(`"abc"`)``
     - ``null``
 
 
@@ -1111,14 +1260,14 @@ function returns ``false``.
   * - Given
     - Expression
     - Result
-  * - ``foobarbaz``
-    - ``ends_with(@, ``baz``)``
+  * - ``"foobarbaz"``
+    - ``ends_with(@, 'baz')``
     - ``true``
-  * - ``foobarbaz``
-    - ``ends_with(@, ``foo``)``
+  * - ``"foobarbaz"``
+    - ``ends_with(@, 'foo')``
     - ``false``
-  * - ``foobarbaz``
-    - ``ends_with(@, ``z``)``
+  * - ``"foobarbaz"``
+    - ``ends_with(@, 'z')``
     - ``true``
 
 
@@ -1141,11 +1290,11 @@ Returns the next lowest integer value by rounding down if necessary.
   * - Expression
     - Result
   * - ``floor(`1.001`)``
-    - 1
+    - ``1``
   * - ``floor(`1.9`)``
-    - 1
+    - ``1``
   * - ``floor(`1`)``
-    - 1
+    - ``1``
 
 
 .. _func-join:
@@ -1170,16 +1319,16 @@ together using the ``$glue`` argument as a separator between each.
     - Expression
     - Result
   * - ``["a", "b"]``
-    - ``join(`, `, @)``
-    - "a, b"
+    - ``join(', ', @)``
+    - ``"a, b"``
   * - ``["a", "b"]``
-    - ``join(````, @)``
-    - "ab"
+    - ``join('', @)``
+    - ``"ab"``
   * - ``["a", false, "b"]``
-    - ``join(`, `, @)``
+    - ``join(', ', @)``
     - ``<error: invalid-type>``
   * - ``[false]``
-    - ``join(`, `, @)``
+    - ``join(', ', @)``
     - ``<error: invalid-type>``
 
 .. _func-keys:
@@ -1243,26 +1392,58 @@ Returns the length of the given argument using the following types rules:
     - Expression
     - Result
   * - n/a
-    - ``length(`abc`)``
+    - ``length('abc')``
     - 3
   * - "current"
     - ``length(@)``
-    - 7
+    - ``7``
   * - "current"
     - ``length(not_there)``
     - ``<error: invalid-type>``
   * - ``["a", "b", "c"]``
     - ``length(@)``
-    - 3
+    - ``3``
   * - ``[]``
     - ``length(@)``
-    - 0
+    - ``0``
   * - ``{}``
     - ``length(@)``
-    - 0
+    - ``0``
   * - ``{"foo": "bar", "baz": "bam"}``
     - ``length(@)``
-    - 2
+    - ``2``
+
+.. _func-map:
+
+map
+---
+
+::
+
+    array[any] map(expression->any->any expr, array[any] elements)
+
+Apply the ``expr`` to every element in the ``elements`` array
+and return the array of results.  An ``elements`` of length
+N will produce a return array of length N.
+
+Unlike a projection, (``[*].bar``), ``map()`` will include
+the result of applying the ``expr`` for every element in the
+``elements`` array, even if the result if ``null``.
+
+.. cssclass:: table
+
+.. list-table:: Examples
+  :header-rows: 1
+
+  * - Given
+    - Expression
+    - Result
+  * - ``{"array": [{"foo": "a"}, {"foo": "b"}, {}, [], {"foo": "f"}]}``
+    - ``map(&foo, array)``
+    - ``["a", "b", null, null, "f"]``
+  * - ``[[1, 2, 3, [4]], [5, 6, 7, [8, 9]]]``
+    - ``map(&[], @)``
+    - ``[[1, 2, 3, 4], [5, 6, 7, 8, 9]]``
 
 
 .. _func-max:
@@ -1288,10 +1469,10 @@ An empty array will produce a return value of null.
     - Result
   * - ``[10, 15]``
     - ``max(@)``
-    - 15
+    - ``15``
   * - ``["a", "b"]``
     - ``max(@)``
-    - "b"
+    - ``"b"``
   * - ``["a", 2, "b"]``
     - ``max(@)``
     - ``<error: invalid-type>``
@@ -1325,13 +1506,13 @@ given input.
   * - ``max_by(people, &age)``
     - ``{"age": 50, "age_str": "50", "bool": false, "name": "d"}``
   * - ``max_by(people, &age).age``
-    - 50
+    - ``50``
   * - ``max_by(people, &to_number(age_str))``
     - ``{"age": 50, "age_str": "50", "bool": false, "name": "d"}``
   * - ``max_by(people, &age_str)``
-    - <error: invalid-type>
+    - ``<error: invalid-type>``
   * - ``max_by(people, age)``
-    - <error: invalid-type>
+    - ``<error: invalid-type>``
 
 
 .. _func-merge:
@@ -1388,10 +1569,10 @@ Returns the lowest found number in the provided ``$collection`` argument.
     - Result
   * - ``[10, 15]``
     - ``min(@)``
-    - 10
+    - ``10``
   * - ``["a", "b"]``
     - ``min(@)``
-    - "a"
+    - ``"a"``
   * - ``["a", 2, "b"]``
     - ``min(@)``
     - ``<error: invalid-type>``
@@ -1425,7 +1606,7 @@ given input.
   * - ``min_by(people, &age)``
     - ``{"age": 10, "age_str": "10", "bool": true, "name": 3}``
   * - ``min_by(people, &age).age``
-    - 10
+    - ``10``
   * - ``min_by(people, &to_number(age_str))``
     - ``{"age": 10, "age_str": "10", "bool": true, "name": 3}``
   * - ``min_by(people, &age_str)``
@@ -1458,7 +1639,7 @@ then a value of ``null`` is returned.
     - Result
   * - ``{"a": null, "b": null, "c": [], "d": "foo"}``
     - ``not_null(no_exist, a, b, c, d)``
-    - []
+    - ``[]``
   * - ``{"a": null, "b": null, "c": [], "d": "foo"}``
     - ``not_null(a, b, `null`, d, c)``
     - ``"foo"``
@@ -1494,7 +1675,7 @@ Reverses the order of the ``$argument``.
   * - ``["a", "b", "c", 1, 2, 3]``
     - ``reverse(@)``
     - ``[3, 2, 1, "c", "b", "a"]``
-  * - ``"abcd``
+  * - ``"abcd"``
     - ``reverse(@)``
     - ``dcba``
 
@@ -1558,8 +1739,8 @@ in the array of ``elements``, the ``expr`` expression is applied and the
 resulting value is used as the key used when sorting the ``elements``.
 
 If the result of evaluating the ``expr`` against the current array element
-results in type other than a ``number`` or a ``string``, a type error will
-occur.
+results in type other than a ``number`` or a ``string``, an ``invalid-type``
+error will occur.
 
 Below are several examples using the ``people`` array (defined above) as the
 given input.  ``sort_by`` follows the same sorting logic as the ``sort``
@@ -1599,14 +1780,14 @@ this function returns ``false``.
   * - Given
     - Expression
     - Result
-  * - ``foobarbaz``
-    - ``starts_with(@, ``foo``)``
+  * - ``"foobarbaz"``
+    - ``starts_with(@, 'foo')``
     - ``true``
-  * - ``foobarbaz``
-    - ``starts_with(@, ``baz``)``
+  * - ``"foobarbaz"``
+    - ``starts_with(@, 'baz')``
     - ``false``
-  * - ``foobarbaz``
-    - ``starts_with(@, ``f``)``
+  * - ``"foobarbaz"``
+    - ``starts_with(@, 'f')``
     - ``true``
 
 
@@ -1631,16 +1812,16 @@ An empty array will produce a return value of 0.
     - Result
   * - ``[10, 15]``
     - ``sum(@)``
-    - 25
+    - ``25``
   * - ``[10, false, 20]``
     - ``max(@)``
     - ``<error: invalid-type>``
   * - ``[10, false, 20]``
     - ``sum([].to_number(@))``
-    - 30
+    - ``30``
   * - ``[]``
     - ``sum(@)``
-    - 0
+    - ``0``
 
 
 .. _func-to-array:
@@ -1754,30 +1935,30 @@ The return value MUST be one of the following:
   * - Given
     - Expression
     - Result
-  * - "foo"
+  * - ``"foo"``
     - ``type(@)``
-    - "string"
+    - ``"string"``
   * - ``true``
     - ``type(@)``
-    - "boolean"
+    - ``"boolean"``
   * - ``false``
     - ``type(@)``
-    - "boolean"
+    - ``"boolean"``
   * - ``null``
     - ``type(@)``
-    - "null"
-  * - 123
+    - ``"null"``
+  * - ``123``
     - ``type(@)``
-    - number
-  * - 123.05
+    - ``number``
+  * - ``123.05``
     - ``type(@)``
-    - number
+    - ``number``
   * - ``["abc"]``
     - ``type(@)``
-    - "array"
+    - ``"array"``
   * - ``{"abc": "123"}``
     - ``type(@)``
-    - "object"
+    - ``"object"``
 
 
 .. _func-values:
